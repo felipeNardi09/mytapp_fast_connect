@@ -30,14 +30,21 @@ public class MyTappFastConnect private constructor(
         /**
          * Builds the full stack for [context].
          *
+         * The host should keep a single [MyTappFastConnect] instance alive for the process (the
+         * target device typically supports only one peripheral link), rather than creating one per
+         * Activity/ViewModel.
+         *
+         * @param config tunables for the BLE connection (MTU, bonding/PIN, auto-reconnect,
+         *   persistence). Defaults to [BleConfig], which mirrors the reference app's behavior.
          * @param logger optional [Logger] for core protocol logs (defaults to
          *   [AndroidLogger] routing to Logcat).
          */
         public fun create(
             context: Context,
+            config: BleConfig = BleConfig(),
             logger: Logger = AndroidLogger(),
         ): MyTappFastConnect {
-            val manager = BleConnectionManager(context.applicationContext)
+            val manager = BleConnectionManager(context.applicationContext, config)
             val transport = BleTransport(manager)
             val client = MyTappFastConnectClient(transport, logger)
             return MyTappFastConnect(manager, transport, client)

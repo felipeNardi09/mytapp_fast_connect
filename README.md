@@ -5,9 +5,9 @@ Biblioteca para o protocolo **MyTapp Fast Connect** sobre BLE. Dois módulos:
 | Módulo | Coordenada Maven | O que é |
 | --- | --- | --- |
 | `:core` | `com.mytapp.fastconnect:mytapp_fast_connect-core` | Protocolo em Kotlin/JVM puro (sem Android): `MyTappFastConnectClient`, `MessageBuilder`, `Protocol`, `ConfigParams`, `ServingParams`, `Transport`, `SendResult`, `Logger`. |
-| `:android` | `com.mytapp.fastconnect:mytapp_fast_connect-android` | Implementação BLE Android: `MyTappFastConnect`, `BleConnectionManager`, `BleTransport`, `BleConnectionState`, `BleDevice`, `AndroidLogger`. Depende do `core`. |
+| `:android` | `com.mytapp.fastconnect:mytapp_fast_connect-android` | Implementação BLE Android: `MyTappFastConnect`, `BleConnectionManager`, `BleTransport`, `BleConnectionState`, `BleDevice`, `BleConfig`, `BleAddressStore`, `PairingReceiver`, `AndroidLogger`. Depende do `core`. |
 
-- **Versão atual:** `0.1.0`
+- **Versão atual:** `0.2.0`
 - **minSdk:** 24
 - **Distribuição:** duas opções —
   - **JitPack** (recomendado p/ consumidores): público, **sem token**.
@@ -36,10 +36,10 @@ dependencyResolutionManagement {
 ```kotlin
 dependencies {
     // App Android (BLE):
-    implementation("com.github.felipeNardi09.mytapp_fast_connect:mytapp_fast_connect-android:0.1.0")
+    implementation("com.github.felipeNardi09.mytapp_fast_connect:mytapp_fast_connect-android:0.2.0")
 
     // OU apenas o protocolo (Kotlin/JVM puro, sem Android):
-    // implementation("com.github.felipeNardi09.mytapp_fast_connect:mytapp_fast_connect-core:0.1.0")
+    // implementation("com.github.felipeNardi09.mytapp_fast_connect:mytapp_fast_connect-core:0.2.0")
 }
 ```
 
@@ -84,10 +84,10 @@ dependencyResolutionManagement {
 ```kotlin
 dependencies {
     // App Android:
-    implementation("com.mytapp.fastconnect:mytapp_fast_connect-android:0.1.0")
+    implementation("com.mytapp.fastconnect:mytapp_fast_connect-android:0.2.0")
 
     // OU apenas o protocolo (Kotlin/JVM puro, sem Android):
-    // implementation("com.mytapp.fastconnect:mytapp_fast_connect-core:0.1.0")
+    // implementation("com.mytapp.fastconnect:mytapp_fast_connect-core:0.2.0")
 }
 ```
 
@@ -105,6 +105,52 @@ val result = fc.client.sendConfig(params)
 > ⚠️ A lib não tem UI e **não pede permissões em runtime**. O app host deve solicitar
 > `BLUETOOTH_SCAN` / `BLUETOOTH_CONNECT` (API 31+) ou `ACCESS_FINE_LOCATION` (API 24–30)
 > antes de escanear/conectar.
+
+> 💡 Mantenha **uma única instância** de `MyTappFastConnect` viva no processo. O dispositivo-alvo
+> normalmente aceita apenas **um** link periférico, então criar uma instância por Activity/ViewModel
+> abriria GATTs concorrentes. Guarde-a no `Application` ou num singleton do host.
+
+### 5. Configuração da conexão (`BleConfig`)
+
+`create(context)` usa o `BleConfig` padrão, que **reproduz o comportamento do app de referência**:
+MTU 512, **bonding antes de conectar**, **auto-reconexão** (1 s de espera) e **watchdog de 2 s** na
+escrita do CCCD. Tudo é ajustável:
+
+```kotlin
+val fc = MyTappFastConnect.create(
+    context,
+    config = BleConfig(
+        bondBeforeConnect = true,        // cria bond persistente antes de abrir o GATT
+        pairingPin = "111111",           // auto-responde o diálogo de pareamento (PIN fixo)
+        autoReconnect = true,            // reconecta sozinho após queda inesperada
+        reconnectDelayMs = 1_000L,
+        descriptorWriteTimeoutMs = 2_000L,
+        addressStore = InMemoryAddressStore(), // troque por uma impl persistente p/ reconectar após restart
+    ),
+)
+```
+
+- **Pareamento com PIN fixo:** com `pairingPin` definido, um `PairingReceiver` de alta prioridade
+  responde automaticamente o diálogo (apenas o variant `PAIRING_VARIANT_PIN`) e o usuário não vê nada.
+- **Auto-reconexão:** uma queda inesperada agenda reconexão ao último endereço (`autoConnect=true`).
+  Para sobreviver à morte do processo, forneça um `BleAddressStore` persistente (DataStore /
+  SharedPreferences) — o `InMemoryAddressStore` padrão só guarda em memória. Na inicialização,
+  chame `fc.transport.restoreSavedAddressAndReconnect()`.
+- **`connect()` idempotente:** reconectar ao mesmo endereço já conectado apenas re-emite
+  `Connected`, sem derrubar o link vivo.
+
+### 6. Envio confiável (com ACK)
+
+`fc.client.sendConfig/sendInitServing/...` enviam best-effort. Para comandos críticos onde uma perda
+silenciosa é inaceitável, use a escrita **confirmada** do transporte, que força `WRITE_TYPE_DEFAULT`
+e confirma a entrega via `onCharacteristicWrite`:
+
+```kotlin
+fc.transport.sendReliable("INIT_SERVING:300,20,5,1000&") { delivered ->
+    // delivered == true  -> dispositivo confirmou a escrita (ACK)
+    // delivered == false -> descartada (retries esgotados) ou link caiu antes de completar
+}
+```
 
 ---
 
