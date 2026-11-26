@@ -296,6 +296,39 @@ fc.client.managerStop()    // → SendResult
 
 ---
 
+### `STATUS` / `GET_CONFIG` / `PING` (saída) — consultas
+
+Comandos fixos, sem parâmetros, que só perguntam: não mexem na configuração, no motor nem na
+válvula, e podem ser enviados a qualquer momento, inclusive durante uma servida.
+
+| Pedido | Resposta | Para que serve |
+|--------|----------|----------------|
+| `STATUS&` | `STATUS:{estado},1&` | Estado atual (`IDLE` = pronta para servir; `ON_SERVING`, `ON_MANAGER_SERVING`...). O `1` é fixo: decida pelo estado |
+| `GET_CONFIG&` | `GET_CONFIG:{9 campos}&` | A configuração que está na torneira, nos mesmos 9 campos e unidades do `CONFIG` |
+| `PING&` | `PING:1&` | Teste do enlace |
+
+- Pelo BLE periférico (o caminho da lib), a torneira só responde no firmware OLED com o modo de
+  comunicação `BLE` ou `BLE+mTx`. Em `BLE-HUB` (o padrão de fábrica), em `mTx` e no firmware DWIN,
+  não vem resposta. Regra prática: se o `INIT_SERVING` recebe o `STATUS:IDLE`, estes também
+  recebem resposta.
+- Não envie esses comandos enquanto espera a resposta do `INIT_SERVING`: a resposta deles pode
+  ser tomada pela dele.
+- Ainda não há método tipado no `client`; envie pelo transporte e escute antes de enviar
+  (`incomingMessages` não guarda mensagens antigas):
+
+```kotlin
+val resposta = async(start = CoroutineStart.UNDISPATCHED) {
+    withTimeoutOrNull(2_000L) { fc.client.incomingMessages.first { it.startsWith("STATUS:") } }
+}
+fc.transport.send("STATUS&")          // ou "GET_CONFIG&" / "PING&", com o prefixo correspondente
+val estado = resposta.await()?.removeSuffix("&")?.removePrefix("STATUS:")?.substringBefore(",")
+```
+
+Estados possíveis, leitura campo a campo do `GET_CONFIG` e quando cada um responde:
+[`skills/mytapp_fast_connect-MESSAGES.md`](./skills/mytapp_fast_connect-MESSAGES.md), seção 4.
+
+---
+
 ### Mensagens de entrada (dispositivo → app)
 
 Chegam cruas pelo fluxo único `fc.client.incomingMessages` (um `Flow<String>`). Faça o parse
@@ -330,7 +363,12 @@ fc.client.incomingMessages.collect { msg ->
 | `INIT_SERVING:...&` | saída | `liquid, foam, foamDecayMinutes, foamMsAfterDecay` | mesmo endpoint |
 | `MANAGER_START&` | saída | — | comando fixo |
 | `MANAGER_STOP&` | saída | — | comando fixo |
-| `STATUS:IDLE` | entrada | — | firmware |
+| `STATUS&` | saída | — | comando fixo (consulta) |
+| `GET_CONFIG&` | saída | — | comando fixo (consulta) |
+| `PING&` | saída | — | comando fixo (consulta) |
+| `STATUS:{estado},1&` | entrada | estado | firmware (resposta ao `INIT_SERVING` e ao `STATUS`) |
+| `GET_CONFIG:{9 campos}&` | entrada | os 9 campos do `CONFIG` | firmware |
+| `PING:1&` | entrada | — | firmware |
 | `SERVING:{vol},{vazão},...&` | entrada | volume, vazão | firmware |
 | `FINISH_SERVING:{vol},...&` | entrada | volume final | firmware |
 

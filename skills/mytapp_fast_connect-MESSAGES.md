@@ -1,8 +1,9 @@
 # Protocolo FAST — Demais Mensagens
 
 > Complemento de [`mytapp_fast_connect-CONFIG-MESSAGE.md`](./mytapp_fast_connect-CONFIG-MESSAGE.md).
-> Documenta as mensagens **de saída** `INIT_SERVING`, `MANAGER_START`, `MANAGER_STOP` e as
-> mensagens **de entrada** (`STATUS:IDLE`, `SERVING`, `FINISH_SERVING`).
+> Documenta as mensagens **de saída** `INIT_SERVING`, `MANAGER_START`, `MANAGER_STOP`, os
+> comandos **de consulta** `STATUS`, `GET_CONFIG` e `PING` (seção 4) e as mensagens **de
+> entrada** (`STATUS`, `SERVING`, `FINISH_SERVING`).
 >
 > Regras gerais do protocolo (valem para todas):
 > - Codificação **UTF-8**.
@@ -241,7 +242,147 @@ fc.client.incomingMessages.collect { msg ->
 
 ---
 
-## 4. Tabela-resumo do protocolo
+## 4. Comandos de consulta: `STATUS`, `GET_CONFIG` e `PING` (saída)
+
+Três comandos sem parâmetros que perguntam à torneira como ela está. **Nenhum deles mexe na
+torneira**: não alteram a configuração, não acionam o motor nem a válvula e podem ser enviados
+a qualquer momento, inclusive durante uma servida.
+
+| Pedido (app → FAST) | Resposta (FAST → app) | Para que serve |
+|---------------------|-----------------------|----------------|
+| `STATUS&` | `STATUS:{estado},1&` | Saber o estado atual da torneira |
+| `GET_CONFIG&` | `GET_CONFIG:{9 campos}&` | Conferir a configuração que está na torneira |
+| `PING&` | `PING:1&` | Testar se o enlace está vivo |
+
+O firmware aceita os três com ou sem `:` antes do `&` (`STATUS&` ou `STATUS:&`).
+
+### 4.1 `STATUS`
+
+```
+STATUS&            → app envia
+STATUS:IDLE,1&     ← torneira responde
+```
+
+- **Campo 0** = estado da torneira (tabela abaixo).
+- **Campo 1** = sempre `1` (reservado). Decida pelo estado, nunca por este campo.
+- É a mesma mensagem que a torneira manda em resposta ao `INIT_SERVING` (seção 3.1). O
+  `startsWith("STATUS:IDLE")` do app de referência já reconhece o formato completo
+  `STATUS:IDLE,1&`.
+
+| Estado | Significado |
+|--------|-------------|
+| `IDLE` | Ociosa, pronta para servir |
+| `ON_WAIT_DETECT` | Servida liberada, esperando o copo |
+| `ON_SERVING` | Servindo |
+| `ON_FINISH_SERVING` | Encerrando a servida |
+| `ON_MANAGER_SERVING` | Modo gerente (`MANAGER_START`) |
+| `ON_WAIT_AUTH` | Esperando a autorização do CMS (operação online) |
+| `ON_CONFIG` | Esperando o `CONFIG` |
+| `ON_CENTER` | Posicionando a torneira (sensor Hall) |
+| `CENTER_ERROR` | Falhou ao posicionar a torneira |
+| `BOARD_INIT` | Inicializando |
+
+**Recomendação:** consultar o `STATUS` antes do `INIT_SERVING` e só liberar a servida com
+`IDLE`.
+
+### 4.2 `GET_CONFIG`
+
+```
+GET_CONFIG&                                    → app envia
+GET_CONFIG:300,200,200,8,250,120,00FF00,60,1&  ← torneira responde
+```
+
+A resposta traz os **mesmos 9 campos, na mesma ordem e nas mesmas unidades** do `CONFIG`
+(ver [`mytapp_fast_connect-CONFIG-MESSAGE.md`](./mytapp_fast_connect-CONFIG-MESSAGE.md)). Depois
+de um `CONFIG:300,200,200,8,250,120,00FF00,60,1&`, a resposta é a do exemplo acima.
+
+| # | Campo | `ConfigParams` | Leitura |
+|---|-------|----------------|---------|
+| 1 | `volumeShown` | `volumeShown` | direto |
+| 2 | `stepsForward` | `stepsForward` | direto |
+| 3 | `stepsBackward` | `stepsBackward` | direto |
+| 4 | `tick` | `tick` | direto |
+| 5 | `adjust_ms` | `adjustSeconds` | em ms: `adjustSeconds = valor / 1000.0` |
+| 6 | `cupDist` | `cupDist` | direto |
+| 7 | `RRGGBB` | `ledColor` | hex maiúsculo, sem `#` |
+| 8 | `clientTimeout` | `clientTimeout` | direto |
+| 9 | `hall` | `useHallPositioning` | `1 → true`, `0 → false` |
+
+- O valor é o que **está na torneira agora**. Se outro host (o hub ou a mTx) reconfigurou a
+  torneira, ele difere do último `CONFIG` enviado pelo app.
+- **Campo 5:** a torneira guarda o ajuste em ponto flutuante, e alguns valores voltam **1 ms
+  abaixo** do enviado (ex.: `251` volta `250`). Ao comparar com o que foi enviado, aceite
+  diferença de 1.
+- A torneira tem campos de configuração além desses 9 (modo de comunicação, grupo BLE,
+  volume de líquido, espuma), mas o `GET_CONFIG` não os devolve.
+
+### 4.3 `PING`
+
+```
+PING&      → app envia
+PING:1&    ← torneira responde
+```
+
+- Só é respondido **sem campos**. Um `PING:1&` enviado pelo app é tratado pela torneira como a
+  resposta a um ping dela e ignorado.
+- Serve para confirmar o enlace depois de uma (re)conexão ou como keep-alive. Sem resposta em
+  2 s, reenvie; depois de 3 tentativas, trate como falha de comunicação.
+
+### 4.4 Quando a resposta chega ao app
+
+A biblioteca fala com a FAST como **BLE periférico**, e a torneira só responde por esse caminho
+em alguns modos de comunicação (configurados no menu da torneira, que mostra o modo em uso):
+
+| Situação da torneira | `STATUS` / `PING` | `GET_CONFIG` |
+|----------------------|-------------------|--------------|
+| Firmware OLED, modo `BLE` ou `BLE+mTx` | responde | responde |
+| Idem, com a integração Zig (zigpos) ativa no Bluetooth | **não responde** | responde |
+| Modo `BLE-HUB` (padrão de fábrica) ou `mTx` | **não responde** | **não responde** |
+| Firmware DWIN | **não responde** (ignora tudo o que chega pelo BLE periférico) | **não responde** |
+
+**Regra prática:** se a torneira responde `STATUS:IDLE` ao `INIT_SERVING`, ela também responde
+ao `STATUS` e ao `PING`, que voltam pelo mesmo caminho.
+
+### 4.5 Cuidados no app
+
+- As respostas chegam pelo mesmo `incomingMessages`, misturadas com `SERVING` e
+  `FINISH_SERVING`. Filtre sempre pelo prefixo da resposta esperada.
+- **Não envie esses comandos enquanto espera a resposta do `INIT_SERVING`.** O app de referência
+  aguarda `incomingMessages.first()` (seção 1): a resposta a um `PING` ou `GET_CONFIG` seria
+  tomada como a resposta do `INIT_SERVING`, e a de um `STATUS` é idêntica a ela.
+- No `PaymentScreen` do app de referência, mensagem com prefixo desconhecido dispara
+  `handleBluetoothCommunicationError()` (seção 3). Um `STATUS:ON_SERVING,1&`, um `GET_CONFIG:...`
+  ou um `PING:1&` cairiam nesse `else`; trate esses prefixos antes de enviar os comandos nessa
+  tela.
+
+### Na biblioteca
+
+Ainda não há método tipado no `client`; envie pela camada de transporte (`send` devolve `true`
+quando a mensagem foi aceita para envio). O `incomingMessages` não guarda mensagens antigas
+(`replay = 0`), então comece a escutar **antes** de enviar:
+
+```kotlin
+suspend fun consultarEstado(fc: MyTappFastConnect): String? = coroutineScope {
+    val resposta = async(start = CoroutineStart.UNDISPATCHED) {
+        withTimeoutOrNull(2_000L) {
+            fc.client.incomingMessages.first { it.startsWith("STATUS:") }
+        }
+    }
+    if (!fc.transport.send("STATUS&")) {
+        resposta.cancel()
+        return@coroutineScope null
+    }
+    // "STATUS:IDLE,1&" -> "IDLE"; null = sem resposta em 2 s
+    resposta.await()?.removeSuffix("&")?.removePrefix("STATUS:")?.substringBefore(",")
+}
+```
+
+Para os outros dois, troque o comando e o prefixo: `GET_CONFIG&` / `"GET_CONFIG:"` e
+`PING&` / `"PING:"`.
+
+---
+
+## 5. Tabela-resumo do protocolo
 
 | Mensagem | Direção | Parâmetros | Origem dos valores |
 |----------|---------|------------|--------------------|
@@ -249,6 +390,11 @@ fc.client.incomingMessages.collect { msg ->
 | `INIT_SERVING:...&` | saída | `liquid, foam, foamDecayMinutes, foamMsAfterDecay` | mesmo endpoint (`beer_ml`, `foam_ms`, `foam_decay_minutes`, `foam_ms_after_decay`) |
 | `MANAGER_START&` | saída | — | comando fixo (cartão de gerente) |
 | `MANAGER_STOP&` | saída | — | comando fixo (cartão de gerente) |
-| `STATUS:IDLE` | entrada | — | firmware (pronto para servir) |
+| `STATUS&` | saída | — | comando fixo (consulta o estado) |
+| `GET_CONFIG&` | saída | — | comando fixo (consulta a configuração) |
+| `PING&` | saída | — | comando fixo (teste do enlace) |
+| `STATUS:{estado},1&` | entrada | estado | firmware (resposta ao `INIT_SERVING` e ao `STATUS`; `IDLE` = pronto para servir) |
+| `GET_CONFIG:{9 campos}&` | entrada | os 9 campos do `CONFIG` | firmware (resposta ao `GET_CONFIG`) |
+| `PING:1&` | entrada | — | firmware (resposta ao `PING`) |
 | `SERVING:{vol},{vazão},...&` | entrada | volume, vazão | firmware (durante o serviço) |
 | `FINISH_SERVING:{vol},...&` | entrada | volume final | firmware (fim do serviço) |

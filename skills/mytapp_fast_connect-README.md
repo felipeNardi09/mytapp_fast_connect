@@ -9,7 +9,7 @@ mensagens, de onde vêm os valores e como reproduzir o fluxo do app.
 | Documento | Conteúdo |
 |-----------|----------|
 | [`mytapp_fast_connect-CONFIG-MESSAGE.md`](./mytapp_fast_connect-CONFIG-MESSAGE.md) | Mensagem `CONFIG` (a 1ª enviada): fluxo end-to-end, endpoint de origem dos valores, mapeamento campo a campo, transformações, validação e passo a passo de reprodução. |
-| [`mytapp_fast_connect-MESSAGES.md`](./mytapp_fast_connect-MESSAGES.md) | Demais mensagens: `INIT_SERVING`, `MANAGER_START`/`MANAGER_STOP` (saída) e `STATUS:IDLE`, `SERVING`, `FINISH_SERVING` (entrada). |
+| [`mytapp_fast_connect-MESSAGES.md`](./mytapp_fast_connect-MESSAGES.md) | Demais mensagens: `INIT_SERVING`, `MANAGER_START`/`MANAGER_STOP` (saída), as consultas `STATUS`, `GET_CONFIG` e `PING` (saída, com as respostas) e `STATUS`, `SERVING`, `FINISH_SERVING` (entrada). |
 | [`mytapp_fast_connect-DEVELOPMENT-PROMPT.md`](./mytapp_fast_connect-DEVELOPMENT-PROMPT.md) | Prompt de desenvolvimento / arquitetura planejada da biblioteca (core JVM + Android + wrappers Flutter/RN). |
 
 ## Uso da biblioteca (resumo)
@@ -82,6 +82,11 @@ Detalhes do mapeamento JSON → mensagem estão em cada documento.
 | `INIT_SERVING:...&` | saída | `liquid, foam, foamDecayMinutes, foamMsAfterDecay` | mesmo endpoint |
 | `MANAGER_START&` | saída | — | comando fixo |
 | `MANAGER_STOP&` | saída | — | comando fixo |
-| `STATUS:IDLE` | entrada | — | firmware |
+| `STATUS&` | saída | — | comando fixo (consulta) |
+| `GET_CONFIG&` | saída | — | comando fixo (consulta) |
+| `PING&` | saída | — | comando fixo (consulta) |
+| `STATUS:{estado},1&` | entrada | estado | firmware (resposta ao `INIT_SERVING` e ao `STATUS`) |
+| `GET_CONFIG:{9 campos}&` | entrada | os 9 campos do `CONFIG` | firmware |
+| `PING:1&` | entrada | — | firmware |
 | `SERVING:{vol},{vazão},...&` | entrada | volume, vazão | firmware |
 | `FINISH_SERVING:{vol},...&` | entrada | volume final | firmware |
