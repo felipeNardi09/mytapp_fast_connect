@@ -292,9 +292,9 @@ GET_CONFIG&                                    → app envia
 GET_CONFIG:300,200,200,8,250,120,00FF00,60,1&  ← torneira responde
 ```
 
-A resposta traz os **mesmos 9 campos, na mesma ordem e nas mesmas unidades** do `CONFIG`
+A resposta traz os **9 primeiros campos do `CONFIG`, na mesma ordem e nas mesmas unidades**
 (ver [`mytapp_fast_connect-CONFIG-MESSAGE.md`](./mytapp_fast_connect-CONFIG-MESSAGE.md)). Depois
-de um `CONFIG:300,200,200,8,250,120,00FF00,60,1&`, a resposta é a do exemplo acima.
+de um `CONFIG:300,200,200,8,250,120,00FF00,60,1,0,2,0,400,0,2000&`, a resposta é a do exemplo acima.
 
 | # | Campo | `ConfigParams` | Leitura |
 |---|-------|----------------|---------|
@@ -313,8 +313,8 @@ de um `CONFIG:300,200,200,8,250,120,00FF00,60,1&`, a resposta é a do exemplo ac
 - **Campo 5:** a torneira guarda o ajuste em ponto flutuante, e alguns valores voltam **1 ms
   abaixo** do enviado (ex.: `251` volta `250`). Ao comparar com o que foi enviado, aceite
   diferença de 1.
-- A torneira tem campos de configuração além desses 9 (modo de comunicação, grupo BLE,
-  volume de líquido, espuma), mas o `GET_CONFIG` não os devolve.
+- Os campos 10–15 do `CONFIG` (`integration`, `com_mode`, `ble_group`, `liquid_ml`,
+  `rfid_hex`, `foam_ms`) **não são devolvidos** pelo `GET_CONFIG`: não há como lê-los de volta.
 
 ### 4.3 `PING`
 
@@ -386,7 +386,7 @@ Para os outros dois, troque o comando e o prefixo: `GET_CONFIG&` / `"GET_CONFIG:
 
 | Mensagem | Direção | Parâmetros | Origem dos valores |
 |----------|---------|------------|--------------------|
-| `CONFIG:...&` | saída | 9 campos | `GET /devices/info/{tapId}` (ver doc do CONFIG) |
+| `CONFIG:...&` | saída | 15 campos | `GET /devices/info/{tapId}` (ver doc do CONFIG) |
 | `INIT_SERVING:...&` | saída | `liquid, foam, foamDecayMinutes, foamMsAfterDecay` | mesmo endpoint (`beer_ml`, `foam_ms`, `foam_decay_minutes`, `foam_ms_after_decay`) |
 | `MANAGER_START&` | saída | — | comando fixo (cartão de gerente) |
 | `MANAGER_STOP&` | saída | — | comando fixo (cartão de gerente) |
@@ -394,7 +394,7 @@ Para os outros dois, troque o comando e o prefixo: `GET_CONFIG&` / `"GET_CONFIG:
 | `GET_CONFIG&` | saída | — | comando fixo (consulta a configuração) |
 | `PING&` | saída | — | comando fixo (teste do enlace) |
 | `STATUS:{estado},1&` | entrada | estado | firmware (resposta ao `INIT_SERVING` e ao `STATUS`; `IDLE` = pronto para servir) |
-| `GET_CONFIG:{9 campos}&` | entrada | os 9 campos do `CONFIG` | firmware (resposta ao `GET_CONFIG`) |
+| `GET_CONFIG:{9 campos}&` | entrada | os 9 primeiros campos do `CONFIG` | firmware (resposta ao `GET_CONFIG`) |
 | `PING:1&` | entrada | — | firmware (resposta ao `PING`) |
 | `SERVING:{vol},{vazão},...&` | entrada | volume, vazão | firmware (durante o serviço) |
 | `FINISH_SERVING:{vol},...&` | entrada | volume final | firmware (fim do serviço) |

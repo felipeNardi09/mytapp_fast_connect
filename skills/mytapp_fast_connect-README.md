@@ -78,7 +78,7 @@ Detalhes do mapeamento JSON → mensagem estão em cada documento.
 
 | Mensagem | Direção | Parâmetros | Origem |
 |----------|---------|------------|--------|
-| `CONFIG:...&` | saída | 9 campos | `GET /devices/info/{tapId}` |
+| `CONFIG:...&` | saída | 15 campos | `GET /devices/info/{tapId}` |
 | `INIT_SERVING:...&` | saída | `liquid, foam, foamDecayMinutes, foamMsAfterDecay` | mesmo endpoint |
 | `MANAGER_START&` | saída | — | comando fixo |
 | `MANAGER_STOP&` | saída | — | comando fixo |
@@ -86,7 +86,7 @@ Detalhes do mapeamento JSON → mensagem estão em cada documento.
 | `GET_CONFIG&` | saída | — | comando fixo (consulta) |
 | `PING&` | saída | — | comando fixo (consulta) |
 | `STATUS:{estado},1&` | entrada | estado | firmware (resposta ao `INIT_SERVING` e ao `STATUS`) |
-| `GET_CONFIG:{9 campos}&` | entrada | os 9 campos do `CONFIG` | firmware |
+| `GET_CONFIG:{9 campos}&` | entrada | os 9 primeiros campos do `CONFIG` | firmware |
 | `PING:1&` | entrada | — | firmware |
 | `SERVING:{vol},{vazão},...&` | entrada | volume, vazão | firmware |
 | `FINISH_SERVING:{vol},...&` | entrada | volume final | firmware |
