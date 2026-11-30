@@ -4,10 +4,10 @@ Biblioteca para o protocolo **MyTapp Fast Connect** sobre BLE. Dois módulos:
 
 | Módulo | Coordenada Maven | O que é |
 | --- | --- | --- |
-| `:core` | `com.mytapp.fastconnect:mytapp_fast_connect-core` | Protocolo em Kotlin/JVM puro (sem Android): `MyTappFastConnectClient`, `MessageBuilder`, `Protocol`, `ConfigParams`, `ServingParams`, `Transport`, `SendResult`, `Logger`. |
+| `:core` | `com.mytapp.fastconnect:mytapp_fast_connect-core` | Protocolo em Kotlin/JVM puro (sem Android): `MyTappFastConnectClient`, `MessageBuilder`, `Protocol`, `ConfigParams` (+ `IntegrationMode`, `ComMode`, `BleGroup`), `ServingParams`, `Transport`, `SendResult`, `Logger`. |
 | `:android` | `com.mytapp.fastconnect:mytapp_fast_connect-android` | Implementação BLE Android: `MyTappFastConnect`, `BleConnectionManager`, `BleTransport`, `BleConnectionState`, `BleDevice`, `BleConfig`, `BleAddressStore`, `PairingReceiver`, `AndroidLogger`. Depende do `core`. |
 
-- **Versão atual:** `0.2.0`
+- **Versão atual:** `0.3.0`
 - **minSdk:** 24
 - **Distribuição:** duas opções —
   - **JitPack** (recomendado p/ consumidores): público, **sem token**.
@@ -36,10 +36,10 @@ dependencyResolutionManagement {
 ```kotlin
 dependencies {
     // App Android (BLE):
-    implementation("com.github.felipeNardi09.mytapp_fast_connect:mytapp_fast_connect-android:0.2.0")
+    implementation("com.github.felipeNardi09.mytapp_fast_connect:mytapp_fast_connect-android:0.3.0")
 
     // OU apenas o protocolo (Kotlin/JVM puro, sem Android):
-    // implementation("com.github.felipeNardi09.mytapp_fast_connect:mytapp_fast_connect-core:0.2.0")
+    // implementation("com.github.felipeNardi09.mytapp_fast_connect:mytapp_fast_connect-core:0.3.0")
 }
 ```
 
@@ -84,10 +84,10 @@ dependencyResolutionManagement {
 ```kotlin
 dependencies {
     // App Android:
-    implementation("com.mytapp.fastconnect:mytapp_fast_connect-android:0.2.0")
+    implementation("com.mytapp.fastconnect:mytapp_fast_connect-android:0.3.0")
 
     // OU apenas o protocolo (Kotlin/JVM puro, sem Android):
-    // implementation("com.mytapp.fastconnect:mytapp_fast_connect-core:0.2.0")
+    // implementation("com.mytapp.fastconnect:mytapp_fast_connect-core:0.3.0")
 }
 ```
 
@@ -206,10 +206,10 @@ O host mapeia os campos dessa resposta para `ConfigParams` / `ServingParams`.
 
 ### `CONFIG` (saída) — 1ª mensagem
 
-Transmite toda a configuração da torneira. Formato (9 campos):
+Transmite toda a configuração da torneira. Formato (15 campos):
 
 ```
-CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust_ms},{cupDist},{RRGGBB},{clientTimeout},{hall 1|0}&
+CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust_ms},{cupDist},{RRGGBB},{clientTimeout},{hall 1|0},{integration},{com_mode},{ble_group},{liquid_ml},{rfid_hex 1|0},{foam_ms}&
 ```
 
 | # | Campo            | `ConfigParams`        | Transformação aplicada pela lib |
@@ -223,6 +223,22 @@ CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust_ms},{cupDist}
 | 7 | `RRGGBB`         | `ledColor: String`    | **`normalizeLedColor()`** → `RRGGBB` maiúsculo, sem `#` |
 | 8 | `clientTimeout`  | `clientTimeout: Int`  | nenhuma |
 | 9 | `hall`           | `useHallPositioning: Boolean` | `true → 1`, `false → 0` |
+| 10 | `integration`   | `integration: IntegrationMode` | `NONE → 0`, `SMARTPOS → 1`, `ZIGPOS → 2` |
+| 11 | `com_mode`      | `comMode: ComMode`    | `UART_ONLY → 0`, `BLE_ONLY → 1`, `BLE_AND_UART → 2`, `BLE_HUB → 3` |
+| 12 | `ble_group`     | `bleGroup: BleGroup`  | `OFF → 0`, `A`…`O` → a própria letra |
+| 13 | `liquid_ml`     | `liquidMl: Int`       | nenhuma |
+| 14 | `rfid_hex`      | `rfidHex: Boolean`    | `true → 1`, `false → 0` |
+| 15 | `foam_ms`       | `foamMs: Int`         | nenhuma |
+
+**Campos 10–15** têm default em `ConfigParams` (`NONE`, `BLE_AND_UART`, `OFF`, `400`, `false`,
+`2000`) e são **sempre enviados**. No firmware eles são opcionais, mas um campo ausente manteria
+o que estiver na flash da placa. Consequência: quem não os preenche **grava esses defaults na
+torneira**. `liquid_ml` e `foam_ms` são os valores gravados em flash, usados depois de um reset
+até a primeira servida — o `INIT_SERVING` só altera o valor de runtime.
+
+**Limite u16:** os campos numéricos são enviados com teto de `65535`, que é o que a placa guarda
+(ela aplica o mesmo corte ao ler). Isso mantém a mensagem abaixo dos 80 bytes do RX da placa
+(78 no pior caso); valores negativos continuam resultando em `InvalidPayload`.
 
 **`ledColor`** aceita vários formatos e normaliza para `RRGGBB`:
 
@@ -247,9 +263,16 @@ val result = fc.client.sendConfig(
         ledColor           = "#00FF00", // ou "0,255,0", "00FF00"...
         clientTimeout      = 60,
         useHallPositioning = true,
+        // campos 10–15: opcionais na chamada, abaixo com os defaults
+        integration        = IntegrationMode.NONE,
+        comMode            = ComMode.BLE_AND_UART,
+        bleGroup           = BleGroup.OFF,
+        liquidMl           = 400,
+        rfidHex            = false,
+        foamMs             = 2000,
     ),
 )
-// → CONFIG:300,200,200,8,250,120,00FF00,60,1&
+// → CONFIG:300,200,200,8,250,120,00FF00,60,1,0,2,0,400,0,2000&
 ```
 
 ---
@@ -304,7 +327,7 @@ válvula, e podem ser enviados a qualquer momento, inclusive durante uma servida
 | Pedido | Resposta | Para que serve |
 |--------|----------|----------------|
 | `STATUS&` | `STATUS:{estado},1&` | Estado atual (`IDLE` = pronta para servir; `ON_SERVING`, `ON_MANAGER_SERVING`...). O `1` é fixo: decida pelo estado |
-| `GET_CONFIG&` | `GET_CONFIG:{9 campos}&` | A configuração que está na torneira, nos mesmos 9 campos e unidades do `CONFIG` |
+| `GET_CONFIG&` | `GET_CONFIG:{9 campos}&` | A configuração que está na torneira, nos 9 primeiros campos do `CONFIG`, mesmas unidades (os campos 10–15 não são devolvidos) |
 | `PING&` | `PING:1&` | Teste do enlace |
 
 - Pelo BLE periférico (o caminho da lib), a torneira só responde no firmware OLED com o modo de
@@ -359,7 +382,7 @@ fc.client.incomingMessages.collect { msg ->
 
 | Mensagem | Direção | Parâmetros | Origem |
 |----------|---------|------------|--------|
-| `CONFIG:...&` | saída | 9 campos | `GET /devices/info/{tapId}` |
+| `CONFIG:...&` | saída | 15 campos | `GET /devices/info/{tapId}` |
 | `INIT_SERVING:...&` | saída | `liquid, foam, foamDecayMinutes, foamMsAfterDecay` | mesmo endpoint |
 | `MANAGER_START&` | saída | — | comando fixo |
 | `MANAGER_STOP&` | saída | — | comando fixo |
@@ -367,7 +390,7 @@ fc.client.incomingMessages.collect { msg ->
 | `GET_CONFIG&` | saída | — | comando fixo (consulta) |
 | `PING&` | saída | — | comando fixo (consulta) |
 | `STATUS:{estado},1&` | entrada | estado | firmware (resposta ao `INIT_SERVING` e ao `STATUS`) |
-| `GET_CONFIG:{9 campos}&` | entrada | os 9 campos do `CONFIG` | firmware |
+| `GET_CONFIG:{9 campos}&` | entrada | os 9 primeiros campos do `CONFIG` | firmware |
 | `PING:1&` | entrada | — | firmware |
 | `SERVING:{vol},{vazão},...&` | entrada | volume, vazão | firmware |
 | `FINISH_SERVING:{vol},...&` | entrada | volume final | firmware |

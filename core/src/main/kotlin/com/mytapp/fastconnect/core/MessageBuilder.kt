@@ -23,10 +23,15 @@ public sealed class BuildResult {
 public class MessageBuilder(private val logger: Logger = NoOpLogger) {
 
     /**
-     * Builds the `CONFIG` message.
+     * Builds the `CONFIG` message (15 fields).
      *
      * Format:
-     * `CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{round(adjustSeconds*1000)},{cupDist},{RRGGBB},{clientTimeout},{hall 1|0}&`
+     * `CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{round(adjustSeconds*1000)},{cupDist},{RRGGBB},{clientTimeout},{hall 1|0},{integration},{comMode},{bleGroup},{liquidMl},{rfidHex 1|0},{foamMs}&`
+     *
+     * Numeric fields are capped at [Protocol.MAX_U16]. The board stores them as unsigned 16-bit
+     * and applies the same cut when reading, and its RX buffer holds 80 bytes: with every field
+     * at five digits the message stays just under that, while a single longer field would
+     * overflow it and the whole message would be lost.
      */
     public fun buildConfig(params: ConfigParams): BuildResult {
         // Physical quantities — negatives indicate a mapping error upstream.
@@ -39,18 +44,28 @@ public class MessageBuilder(private val logger: Logger = NoOpLogger) {
         }
         if (params.cupDist < 0) return invalid("cupDist")
         if (params.clientTimeout < 0) return invalid("clientTimeout")
+        if (params.liquidMl < 0) return invalid("liquidMl")
+        if (params.foamMs < 0) return invalid("foamMs")
 
-        val adjust = (params.adjustSeconds * 1000).roundToInt()
-        val ledColorNorm = normalizeLedColor(params.ledColor)
-        val hallField = if (params.useHallPositioning) 1 else 0
+        val fields = listOf(
+            params.volumeShown.toU16(),
+            params.stepsForward.toU16(),
+            params.stepsBackward.toU16(),
+            params.tick.toU16(),
+            (params.adjustSeconds * 1000).roundToInt().toU16(),
+            params.cupDist.toU16(),
+            normalizeLedColor(params.ledColor),
+            params.clientTimeout.toU16(),
+            if (params.useHallPositioning) 1 else 0,
+            params.integration.protocolValue,
+            params.comMode.protocolValue,
+            params.bleGroup.protocolValue,
+            params.liquidMl.toU16(),
+            if (params.rfidHex) 1 else 0,
+            params.foamMs.toU16(),
+        )
+        val message = "CONFIG:" + fields.joinToString(",") + Protocol.TERMINATOR
 
-        val message = "CONFIG:${params.volumeShown},${params.stepsForward}," +
-            "${params.stepsBackward},${params.tick},$adjust,${params.cupDist}," +
-            "$ledColorNorm,${params.clientTimeout},$hallField${Protocol.TERMINATOR}"
-
-        if (message.length > 200) {
-            logger.warn("CONFIG message length ${message.length} exceeds 200-byte warning threshold")
-        }
         logger.debug("built CONFIG=$message")
         return BuildResult.Ok(message)
     }
@@ -108,6 +123,8 @@ public class MessageBuilder(private val logger: Logger = NoOpLogger) {
         logger.warn("normalizeLedColor: could not parse '$ledColor', falling back to ${Protocol.DEFAULT_LED_COLOR}")
         return Protocol.DEFAULT_LED_COLOR
     }
+
+    private fun Int.toU16(): Int = coerceIn(0, Protocol.MAX_U16)
 
     private fun invalid(field: String): BuildResult.Invalid {
         logger.warn("CONFIG/SERVING: invalid field '$field', skipping message")

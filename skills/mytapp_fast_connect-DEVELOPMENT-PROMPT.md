@@ -23,7 +23,7 @@ reusable library. Source of truth for the protocol and BLE mechanics:
 
 **Protocol (UTF-8, `&`-terminated):**
 
-- `CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{round(adjustSeconds*1000)},{cupDist},{normalizedLedColor RRGGBB},{clientTimeout},{hall 1|0}&`
+- `CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{round(adjustSeconds*1000)},{cupDist},{normalizedLedColor RRGGBB},{clientTimeout},{hall 1|0},{integration 0-2},{comMode 0-3},{bleGroup 0|A-O},{liquidMl},{rfidHex 1|0},{foamMs}&`
 - `INIT_SERVING:{liquid},{foam},{foamDecayMinutes},{foamMsAfterDecay}&`
 - `MANAGER_START&`, `MANAGER_STOP&`
 - Incoming examples to handle as raw strings: `STATUS:IDLE`, `SERVING:{volume},...`,
@@ -67,6 +67,10 @@ Turn on `explicitApi()`. Contains:
       val volumeShown: Int, val stepsForward: Int, val stepsBackward: Int,
       val tick: Int, val adjustSeconds: Double, val cupDist: Int,
       val ledColor: String, val clientTimeout: Int, val useHallPositioning: Boolean,
+      val integration: IntegrationMode = IntegrationMode.NONE,
+      val comMode: ComMode = ComMode.BLE_AND_UART,
+      val bleGroup: BleGroup = BleGroup.OFF,
+      val liquidMl: Int = 400, val rfidHex: Boolean = false, val foamMs: Int = 2000,
   )
   data class ServingParams(
       val liquid: Int, val foam: Int, val foamDecayMinutes: Int, val foamMsAfterDecay: Int,

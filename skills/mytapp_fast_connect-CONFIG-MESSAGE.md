@@ -119,11 +119,12 @@ for (tapId in tapIdsList) {
 
 ## 3. Mapeamento campo a campo (JSON → CONFIG)
 
-A string final tem **9 campos**, separados por vírgula, nesta ordem fixa
-(`FastConfigMessage.kt`, linhas 48–49):
+A string final tem **15 campos**, separados por vírgula, nesta ordem fixa. Os 9 primeiros vêm
+do JSON do endpoint (`FastConfigMessage.kt`, linhas 48–49, no app de referência); os campos
+10–15 **não vêm desse endpoint** — ver [Campos 10–15](#campos-1015) abaixo.
 
 ```
-CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust},{cupDist},{ledColor},{clientTimeout},{hall}&
+CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust},{cupDist},{ledColor},{clientTimeout},{hall},{integration},{com_mode},{ble_group},{liquid_ml},{rfid_hex},{foam_ms}&
 ```
 
 | # | Campo no CONFIG | Origem no JSON (`TapInfoResponse.Open`) | Tipo | Transformação aplicada |
@@ -137,6 +138,25 @@ CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust},{cupDist},{l
 | 7 | `ledColor`      | `led_color`           | `String?`  | **`normalizeLedColor()`** → `RRGGBB` maiúsculo, sem `#` |
 | 8 | `clientTimeout` | `client_timeout`      | `Int?`     | nenhuma |
 | 9 | `hall`          | `use_hall_positioning`| `Boolean?` | `true → 1`, `false → 0` |
+
+### Campos 10–15
+
+Não fazem parte do `TapInfoResponse`. O host os define em `ConfigParams`; todos têm default e
+são **sempre enviados** (campo ausente manteria o que está na flash da placa — então quem não
+os preenche grava os defaults na torneira).
+
+| # | Campo no CONFIG | `ConfigParams` | Valores no fio | Default |
+|---|-----------------|----------------|----------------|---------|
+| 10 | `integration` | `integration: IntegrationMode` | `0` nenhuma, `1` SmartPos, `2` ZigPos | `NONE` (`0`) |
+| 11 | `com_mode`    | `comMode: ComMode`   | `0` só UART, `1` só BLE, `2` BLE + UART, `3` hub BLE | `BLE_AND_UART` (`2`) |
+| 12 | `ble_group`   | `bleGroup: BleGroup` | `0` (desligado) ou uma letra de `A` a `O` | `OFF` (`0`) |
+| 13 | `liquid_ml`   | `liquidMl: Int`      | 0–65535 | `400` |
+| 14 | `rfid_hex`    | `rfidHex: Boolean`   | `1` / `0` | `false` (`0`) |
+| 15 | `foam_ms`     | `foamMs: Int`        | 0–65535 | `2000` |
+
+`liquid_ml` e `foam_ms` têm nome parecido com os dois primeiros campos do `INIT_SERVING`, mas
+não são a mesma coisa: estes são gravados em flash e valem depois de um reset, até a primeira
+servida; o `INIT_SERVING` só altera o valor de runtime.
 
 ### Detalhe dos campos nullable
 
@@ -203,8 +223,9 @@ A função `toFastConfigMessage()` retorna **`null`** (e **não envia nada**, ap
 Se o JSON vier sem algum desses campos, o CONFIG é silenciosamente pulado. Ao reproduzir,
 **garanta que o backend retorne todos os 7**.
 
-Há ainda um aviso (não-bloqueante) se a mensagem final passar de **200 bytes** — é só um
-`Log.w` de alerta, a mensagem ainda é enviada.
+Na biblioteca, os campos numéricos são enviados com teto de **65535** (u16, o que a placa
+guarda): o RX da placa tem 80 bytes e, com esse teto, o `CONFIG` de 15 campos ocupa no máximo
+78. Valores negativos (incluindo `liquidMl` e `foamMs`) resultam em `InvalidPayload`.
 
 ---
 
@@ -213,7 +234,7 @@ Há ainda um aviso (não-bloqueante) se a mensagem final passar de **200 bytes**
 **Formato:**
 
 ```
-CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust_ms},{cupDist},{RRGGBB},{clientTimeout},{hall}&
+CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust_ms},{cupDist},{RRGGBB},{clientTimeout},{hall},{integration},{com_mode},{ble_group},{liquid_ml},{rfid_hex},{foam_ms}&
 ```
 
 - Codificação: **UTF-8**
@@ -236,13 +257,14 @@ CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust_ms},{cupDist}
 }
 ```
 
-A mensagem produzida é:
+A mensagem produzida, com os campos 10–15 nos defaults, é:
 
 ```
-CONFIG:300,200,200,8,250,120,00FF00,60,1&
+CONFIG:300,200,200,8,250,120,00FF00,60,1,0,2,0,400,0,2000&
 ```
 
-(observe `adjust`: `0.25 × 1000 = 250`; `led_color`: `#00FF00 → 00FF00`; `hall`: `true → 1`)
+(observe `adjust`: `0.25 × 1000 = 250`; `led_color`: `#00FF00 → 00FF00`; `hall`: `true → 1`;
+`0,2,0,400,0,2000` são os defaults dos campos 10–15)
 
 ---
 
@@ -278,6 +300,9 @@ val params = ConfigParams(
     ledColor           = open.ledColor!!,                 // "#00FF00", "0,255,0", etc.
     clientTimeout      = open.clientTimeout!!,
     useHallPositioning = open.useHallPositioning!!,
+    // Campos 10–15 não vêm do endpoint. Omitidos, vão com os defaults
+    // (NONE, BLE_AND_UART, OFF, 400, false, 2000) e são gravados na torneira.
+    // comMode = ComMode.BLE_ONLY, bleGroup = BleGroup.A, liquidMl = 350, ...
 )
 
 // (4) Já conectado: envie o CONFIG.
@@ -298,6 +323,7 @@ val result = fc.client.sendConfig(params)
 | `ledColor`            | `open.ledColor`              | a lib normaliza para `RRGGBB` |
 | `clientTimeout`       | `open.clientTimeout`         | obrigatório |
 | `useHallPositioning`  | `open.useHallPositioning`    | obrigatório; vira `1`/`0` |
+| `integration`, `comMode`, `bleGroup`, `liquidMl`, `rfidHex`, `foamMs` | definidos pelo host | fora do endpoint; têm default |
 
 > **Importante sobre `adjust`:** no app legado, `toFastConfigMessage()` recebe o valor já
 > como `Float` e faz `round(adjust * 1000)`. Na biblioteca, `ConfigParams.adjustSeconds` é
@@ -314,8 +340,8 @@ Detalhes do `Transport`/`BleManager` que afetam o envio:
   (primeira característica com `WRITE_NO_RESPONSE`, com fallback para `WRITE`).
 - **MTU** negociado é 512; mensagens são fragmentadas em chunks de **`MTU − 3`** bytes,
   enfileiradas e drenadas uma a uma (com até 10 retentativas / backoff de 300 ms).
-- O `CONFIG` (algumas dezenas de bytes) cabe folgadamente em um único chunk; o aviso de
-  **200 bytes** em `FastConfigMessage.kt` é só um alerta de log.
+- O `CONFIG` (no máximo 78 bytes) cabe folgadamente em um único chunk BLE; o limite que
+  importa é o RX de 80 bytes da placa, respeitado pelo teto u16 dos campos numéricos.
 - O dispositivo responde por **notificações** (CCCD), entregues como strings cruas. Mensagens
   típicas de retorno: `STATUS:IDLE`, `SERVING:{volume},...`, `FINISH_SERVING:{volume},...`.
 - `sendConfig` valida a conexão **antes** de enviar: se não estiver conectado, retorna

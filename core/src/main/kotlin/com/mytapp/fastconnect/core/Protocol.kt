@@ -11,9 +11,15 @@ public object Protocol {
     /**
      * Protocol version. Increment when the wire format changes incompatibly.
      *
-     * v1 — CONFIG / INIT_SERVING / MANAGER_START / MANAGER_STOP, UTF-8, `&`-terminated.
+     * v1 — CONFIG (9 fields) / INIT_SERVING / MANAGER_START / MANAGER_STOP, UTF-8,
+     * `&`-terminated.
+     * v2 — CONFIG grows to 15 fields: integration, com_mode, ble_group, liquid_ml, rfid_hex,
+     * foam_ms.
      */
-    public const val VERSION: Int = 1
+    public const val VERSION: Int = 2
+
+    /** Largest value the board stores for a numeric `CONFIG` field (unsigned 16-bit). */
+    public const val MAX_U16: Int = 65535
 
     /** Every outgoing message is terminated by this byte. */
     public const val TERMINATOR: Char = '&'
