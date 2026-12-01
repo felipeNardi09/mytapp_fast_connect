@@ -212,23 +212,69 @@ Transmite toda a configuração da torneira. Formato (15 campos):
 CONFIG:{volumeShown},{stepsForward},{stepsBackward},{tick},{adjust_ms},{cupDist},{RRGGBB},{clientTimeout},{hall 1|0},{integration},{com_mode},{ble_group},{liquid_ml},{rfid_hex 1|0},{foam_ms}&
 ```
 
-| # | Campo            | `ConfigParams`        | Transformação aplicada pela lib |
-|---|------------------|-----------------------|---------------------------------|
-| 1 | `volumeShown`    | `volumeShown: Int`    | nenhuma |
-| 2 | `stepsForward`   | `stepsForward: Int`   | nenhuma |
-| 3 | `stepsBackward`  | `stepsBackward: Int`  | nenhuma |
-| 4 | `tick`           | `tick: Int`           | nenhuma |
-| 5 | `adjust_ms`      | `adjustSeconds: Double` | **`round(adjustSeconds × 1000)`** → segundos viram ms |
-| 6 | `cupDist`        | `cupDist: Int`        | nenhuma |
-| 7 | `RRGGBB`         | `ledColor: String`    | **`normalizeLedColor()`** → `RRGGBB` maiúsculo, sem `#` |
-| 8 | `clientTimeout`  | `clientTimeout: Int`  | nenhuma |
-| 9 | `hall`           | `useHallPositioning: Boolean` | `true → 1`, `false → 0` |
-| 10 | `integration`   | `integration: IntegrationMode` | `NONE → 0`, `SMARTPOS → 1`, `ZIGPOS → 2` |
-| 11 | `com_mode`      | `comMode: ComMode`    | `UART_ONLY → 0`, `BLE_ONLY → 1`, `BLE_AND_UART → 2`, `BLE_HUB → 3` |
-| 12 | `ble_group`     | `bleGroup: BleGroup`  | `OFF → 0`, `A`…`O` → a própria letra |
-| 13 | `liquid_ml`     | `liquidMl: Int`       | nenhuma |
-| 14 | `rfid_hex`      | `rfidHex: Boolean`    | `true → 1`, `false → 0` |
-| 15 | `foam_ms`       | `foamMs: Int`         | nenhuma |
+| # | Campo            | `ConfigParams`        | Transformação aplicada pela lib | O que é | Valor padrão (CMS) |
+|---|------------------|-----------------------|---------------------------------|---|---|
+| 1 | `volumeShown`    | `volumeShown: Int`    | nenhuma | Volume (ml) exibido na tela da torneira; base do preço mostrado. `0` = não mostrar | `200` |
+| 2 | `stepsForward`   | `stepsForward: Int`   | nenhuma | Passos do motor no avanço (calibração mecânica da torneira) | `200` |
+| 3 | `stepsBackward`  | `stepsBackward: Int`  | nenhuma | Passos do motor no recuo (calibração mecânica da torneira) | `200` |
+| 4 | `tick`           | `tick: Int`           | nenhuma | Constante de ticks do sensor de fluxo, para converter pulsos em volume | `2724` |
+| 5 | `adjust_ms`      | `adjustSeconds: Double` | **`round(adjustSeconds × 1000)`** → segundos viram ms | Fator de calibração do sensor (`sensor.adjust`; 1.0 = sem correção) | `1.0` → `1000` |
+| 6 | `cupDist`        | `cupDist: Int`        | nenhuma | Distância (cm) de detecção do copo. `0` desliga o sensor e usa só o timeout | `30` |
+| 7 | `RRGGBB`         | `ledColor: String`    | **`normalizeLedColor()`** → `RRGGBB` maiúsculo, sem `#` | Cor do LED da torneira | `{255,255,0}` → `FFFF00` |
+| 8 | `clientTimeout`  | `clientTimeout: Int`  | nenhuma | Tempo de espera pelo cliente, em **ms** (o CMS mostra em segundos) | 5 s → `5000` |
+| 9 | `hall`           | `useHallPositioning: Boolean` | `true → 1`, `false → 0` | Centralização do motor pelas chaves de efeito Hall | `false` → `0` |
+| 10 | `integration`   | `integration: IntegrationMode` | `NONE → 0`, `SMARTPOS → 1`, `ZIGPOS → 2` | Integração de evento: nenhuma, SmartPos ou ZigPos | `none` → `0` |
+| 11 | `com_mode`      | `comMode: ComMode`    | `UART_ONLY → 0`, `BLE_ONLY → 1`, `BLE_AND_UART → 2`, `BLE_HUB → 3` | Canais em que a placa fala: só UART (mTx), só BLE, mTx + BLE ou BLE + hub | `mtx` → `0` (lib: `BLE_AND_UART` → `2`) |
+| 12 | `ble_group`     | `bleGroup: BleGroup`  | `OFF → 0`, `A`…`O` → a própria letra | Grupo de pareamento BLE com o hub | `off` → `0` |
+| 13 | `liquid_ml`     | `liquidMl: Int`       | nenhuma | Volume de líquido (ml) gravado na flash, usado após reset até a 1ª servida | `250` (`beer_ml` do CMS; lib: `400`) |
+| 14 | `rfid_hex`      | `rfidHex: Boolean`    | `true → 1`, `false → 0` | Se a placa reporta as tags RFID em hexadecimal | não existe no CMS (lib: `false` → `0`) |
+| 15 | `foam_ms`       | `foamMs: Int`         | nenhuma | Tempo de espuma (ms) gravado na flash | `2000` |
+
+#### O que cada campo faz e o default no CMS
+
+Validado contra o CMS (aba **FAST › Taps** e endpoint `GET /devices/info/{tapId}`).
+
+| # | Campo | No CMS (FAST › Taps) | O que faz | Unidade e faixa do CMS | Default no CMS → valor no `CONFIG` |
+|---|-------|----------------------|-----------|------------------------|-------------------------------------|
+| 1 | `volumeShown` | "Volume mostrado na tela" (`fast.volume_shown`) | Volume exibido na tela da torneira; o preço mostrado é calculado em cima dele. `0` = não mostrar (o endpoint manda `0` sempre que a integração Stopfood está ativa, porque a torre tem copo variável). | ml, inteiro de 1 a 2000 (`0` só com Stopfood) | `200` → `200` |
+| 2 | `stepsForward` | "Passos pra Frente" (`fast.steps_forward`) | Passos do motor no avanço. É calibração mecânica de cada torneira: o "Aplicar a Todos" do CMS nunca copia este campo. | passos, 1 a 1600 | `200` → `200` |
+| 3 | `stepsBackward` | "Passos pra Trás" (`fast.steps_backward`) | Passos do motor no recuo. Também é calibração mecânica por torneira. | passos, 0 a 1600 | `200` → `200` |
+| 4 | `tick` | `tap.tick` (calibração da tap, fora da aba FAST) | Constante de ticks do sensor de fluxo (`sensor.model = "Flowmeter"`), usada para converter pulsos em volume. | inteiro, 1 a 100000 | sem default na coluna; o endpoint responde `2724` quando está vazio → `2724` |
+| 5 | `adjust_ms` | `tap.calibration` (calibração da tap) | Fator de correção da calibração do sensor, vindo em `sensor.adjust`. No CMS é uma **fração adimensional** (1.0 = sem correção), não um tempo. | fração, 0.5 a 1.5 | `1.0` → `1000` |
+| 6 | `cupDist` | "Distância Copo (cm)" (`fast.cup_dist`) | Distância de detecção do copo pelo sensor. `0` desabilita o sensor: a torneira passa a funcionar só pelo timeout. | cm; `0` (desligado) ou 11 a 200 | `30` → `30` |
+| 7 | `RRGGBB` | "Cor LED" (`fast.led_color`) | Cor do LED da torneira. O CMS guarda e devolve como `{R,G,B}`. | cor RGB | `{255,255,0}` (amarelo) → `FFFF00` |
+| 8 | `clientTimeout` | "Timeout Cliente (s)" (`fast.client_timeout`) | Tempo de espera pelo cliente. **Atenção à unidade:** o CMS mostra e guarda em segundos, mas o endpoint multiplica por 1000 — o valor do `CONFIG` é em **milissegundos**. | ms no `CONFIG`, 1000 a 30000 (1 a 30 s na tela) | `5` s → `5000` |
+| 9 | `hall` | "Centralização com chaves HALL" (`fast.use_hall_positioning`) | Liga a centralização do motor pelas chaves de efeito Hall. | booleano | `false` → `0` |
+| 10 | `integration` | "Integração" (`fast.integration`) | Integração de evento da torneira: `none` "Sem integração", `smartpos` "SmartPos", `zigpos` "ZigPos". | `none` → `0`, `smartpos` → `1`, `zigpos` → `2` | `none` → `0` |
+| 11 | `com_mode` | "Modo Comunicação" (`fast.communication_mode`) | Por quais canais a placa fala: `mtx` "mTx" (só UART), `ble` "BLE", `mtx_ble` "mTx + BLE", `ble_hub` "BLE + HUB". Com `mtx` a placa não responde à POS pelo rádio. | `mtx` → `0`, `ble` → `1`, `mtx_ble` → `2`, `ble_hub` → `3` | `mtx` → `0` (**difere** do default da lib, `BLE_AND_UART` = `2`) |
+| 12 | `ble_group` | "Grupo BLE" (`fast.ble_group`) | Grupo de pareamento BLE da torneira com o hub. Em `off` a torneira nunca casa com o anúncio do hub. | `off` ou uma letra de `A` a `O` | `off` → `0` |
+| 13 | `liquid_ml` | sem coluna própria; o equivalente é "Qtd Cerveja (ml)" (`fast.beer_ml`) | Volume de líquido gravado na flash, usado depois de um reset até a primeira servida. O `beer_ml` do CMS vai no `INIT_SERVING` de cada servida, não no `CONFIG`. | ml; `beer_ml` aceita 1 a 2000 (`0` com Stopfood) | `beer_ml` = `250` (**difere** do default da lib, `400`) |
+| 14 | `rfid_hex` | não existe no CMS | Se a placa reporta as tags RFID em hexadecimal. Definido só pelo host. | booleano | — (default da lib: `false` → `0`) |
+| 15 | `foam_ms` | "Tempo Espuma (ms)" (`fast.foam_ms`) | Tempo de espuma gravado na flash. | ms, 0 a 10000 | `2000` → `2000` |
+
+Notas sobre a tabela:
+
+- **Origem dos defaults:** `db/model/fast.js` e `db/model/tap.js` do CMS, e a resposta de
+  `GET /devices/info/{tapId}` (`getInfoTapV2`). São os valores com que a linha `fast` nasce
+  quando a torneira é cadastrada; cada bar pode alterá-los depois.
+- **Faixas:** são as do CMS (tela de configuração do display e validação de `volume_shown`).
+  A aba Taps historicamente não validava todos os campos, então podem existir torneiras em
+  campo fora dessas faixas. A lib só impõe `>= 0` e o teto u16 (`65535`).
+- **`clientTimeout` é em milissegundos** no `CONFIG`, apesar de a tela do CMS mostrar segundos.
+- **`adjustSeconds`:** o nome vem do app de referência, mas o valor que o CMS entrega em
+  `sensor.adjust` é o fator de calibração (`tap.calibration`). Passe-o como veio; a lib aplica
+  `round(valor × 1000)`.
+- **Campos 11 e 13:** os defaults da lib (`BLE_AND_UART`, `400`) não são os do CMS (`mtx`, `250`).
+  Para reproduzir a configuração do CMS, preencha-os explicitamente.
+
+`CONFIG` de uma torneira recém-cadastrada no CMS, sem nenhum ajuste (campo 13 com o `beer_ml`
+padrão, campo 14 com o default da lib):
+
+```
+CONFIG:200,200,200,2724,1000,30,FFFF00,5000,0,0,0,0,250,0,2000&
+```
+
+#### Regras de envio
 
 **Campos 10–15** têm default em `ConfigParams` (`NONE`, `BLE_AND_UART`, `OFF`, `400`, `false`,
 `2000`) e são **sempre enviados**. No firmware eles são opcionais, mas um campo ausente manteria
